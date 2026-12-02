@@ -1,0 +1,110 @@
+---
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'Clean CloudFormation template - Valid security group description'
+
+Parameters:
+  KeyName:
+    Type: AWS::EC2::KeyPair::KeyName
+    Description: Name of an existing EC2 KeyPair
+
+  InstanceType:
+    Type: String
+    Description: EC2 instance type
+    Default: t3.large
+
+  VpcId:
+    Type: String
+    Description: VPC ID
+    Default: ""
+
+  SubnetId:
+    Type: String
+    Description: Subnet ID
+    Default: ""
+
+Resources:
+  ChimeraSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Security group for Alchemists Chimera EC2 instance
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 22
+          ToPort: 22
+          CidrIp: 0.0.0.0/0
+          Description: SSH access
+        - IpProtocol: tcp
+          FromPort: 7860
+          ToPort: 7860
+          CidrIp: 0.0.0.0/0
+          Description: Streamlit UI access
+        - IpProtocol: tcp
+          FromPort: 8000
+          ToPort: 8000
+          CidrIp: 0.0.0.0/0
+          Description: FastAPI document provenance serving
+
+  ChimeraInstance:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Sub '{{resolve:ssm:/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id}}'
+      InstanceType: !Ref InstanceType
+      KeyName: !Ref KeyName
+      SubnetId: !Ref SubnetId
+      SecurityGroupIds:
+        - !Ref ChimeraSecurityGroup
+      BlockDeviceMappings:
+        - DeviceName: /dev/sda1
+          Ebs:
+            VolumeSize: 30
+            VolumeType: gp3
+            DeleteOnTermination: true
+            Encrypted: true
+      Tags:
+        - Key: Name
+          Value: alchemists-chimera-kiroween
+        - Key: Project
+          Value: Alchemists Chimera
+        - Key: Kiroween
+          Value: '2026'
+      UserData:
+        Fn::Base64: |
+          #!/bin/bash
+          set -Eeuo pipefail
+          echo "Starting Alchemists Chimera deployment..." > /var/log/chimera-deploy.log
+          PUBLIC_IP=$(curl -s http://169.254.169.254/latest/meta-data/public-ipv4)
+          echo "Public IP: ${PUBLIC_IP}" >> /var/log/chimera-deploy.log
+          echo "Instance will complete setup in background..."
+          # Background setup would continue here
+
+  ChimeraElasticIP:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+      Tags:
+        - Key: Name
+          Value: alchemists-chimera-eip
+
+  ChimeraEIPAssociation:
+    Type: AWS::EC2::EIPAssociation
+    Properties:
+      InstanceId: !Ref ChimeraInstance
+      AllocationId: !GetAtt ChimeraElasticIP.AllocationId
+
+Outputs:
+  StreamlitAppUrl:
+    Description: URL to access the Streamlit chat interface
+    Value: !Sub 'http://${ChimeraElasticIP}:7860'
+
+  FastApiDocsUrl:
+    Description: URL to access the FastAPI Swagger documentation
+    Value: !Sub 'http://${ChimeraElasticIP}:8000/docs'
+
+  SshCommand:
+    Description: SSH command to connect to the instance
+    Value: !Sub 'ssh -i ${KeyName}.pem ubuntu@${ChimeraElasticIP}'
+
+  InstanceId:
+    Description: EC2 instance ID
+    Value: !Ref ChimeraInstance

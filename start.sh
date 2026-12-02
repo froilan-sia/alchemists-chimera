@@ -15,7 +15,7 @@ OLLAMA_POLL_INTERVAL="${OLLAMA_POLL_INTERVAL:-2}"
 STREAMLIT_PORT="${STREAMLIT_PORT:-7860}"
 STREAMLIT_ADDRESS="${STREAMLIT_ADDRESS:-0.0.0.0}"
 API_PORT="${API_PORT:-8000}"
-API_ADDRESS="${API_ADDRESS:-127.0.0.1}"
+FASTAPI_HOST="${FASTAPI_HOST:-127.0.0.1}"  # Configurable for cloud deployments (0.0.0.0)
 API_STARTUP_TIMEOUT="${API_STARTUP_TIMEOUT:-300}"
 API_POLL_INTERVAL="${API_POLL_INTERVAL:-2}"
 STARTUP_LOG_FILE="${STARTUP_LOG_FILE:-${APP_DIR}/startup.log}"
@@ -153,7 +153,7 @@ start_ollama() {
 
 wait_for_api() {
     local deadline=$((SECONDS + API_STARTUP_TIMEOUT))
-    local health_url="http://${API_ADDRESS}:${API_PORT}/health"
+    local health_url="http://${FASTAPI_HOST}:${API_PORT}/health"
     log "Waiting for FastAPI readiness at ${health_url}."
 
     while (( SECONDS < deadline )); do
@@ -178,9 +178,9 @@ start_api() {
         log "WARNING: uvicorn is not available; continuing without the FastAPI backend."
         return 0
     fi
-    log "Starting FastAPI on ${API_ADDRESS}:${API_PORT}."
+    log "Starting FastAPI on ${FASTAPI_HOST}:${API_PORT}."
     uvicorn src.api.main:app \
-        --host="$API_ADDRESS" \
+        --host="$FASTAPI_HOST" \
         --port="$API_PORT" >"$API_LOG_FILE" 2>&1 &
     API_PID=$!
     wait_for_api

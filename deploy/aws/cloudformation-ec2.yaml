@@ -1,0 +1,216 @@
+---
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'AWS CloudFormation template for Alchemist''s Chimera - Hybrid Graph-Vector RAG Engine (Kiroween 2026)'
+
+Parameters:
+  KeyName:
+    Type: AWS::EC2::KeyPair::KeyName
+    Description: Name of an existing EC2 KeyPair to enable SSH access to the instance
+
+  InstanceType:
+    Type: String
+    Description: EC2 instance type
+    Default: t3.large
+    AllowedValues:
+      - t3.large
+      - t3.xlarge
+      - c7i-flex.large
+
+  VpcId:
+    Type: String
+    Description: "VPC ID where the instance will be launched (REQUIRED). Example: vpc-0ba41dfac6f13ba97"
+    Default: ""
+
+  SubnetId:
+    Type: String
+    Description: "Subnet ID where the instance will be launched (REQUIRED). Example: subnet-09fe1705b62a427d4"
+    Default: ""
+
+  RepoUrl:
+    Type: String
+    Description: Git repository URL for the Alchemists Chimera project
+    Default: https://github.com/froilan-sia/alchemists-chimera.git
+
+  AllowedSshCidr:
+    Type: String
+    Description: CIDR block allowed to SSH into the instance (0.0.0.0/0 for any IP)
+    Default: 0.0.0.0/0
+
+  VolumeSize:
+    Type: Number
+    Description: Size of the root EBS volume in GB
+    Default: 30
+    MinValue: 30
+    MaxValue: 100
+
+  VolumeType:
+    Type: String
+    Description: Type of EBS volume
+    Default: gp3
+    AllowedValues:
+      - gp3
+      - gp2
+      - io1
+      - io2
+
+Resources:
+  ChimeraSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Security group for Alchemists Chimera EC2 instance
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 22
+          ToPort: 22
+          CidrIp: !Ref AllowedSshCidr
+          Description: SSH access
+        - IpProtocol: tcp
+          FromPort: 7860
+          ToPort: 7860
+          CidrIp: 0.0.0.0/0
+          Description: Streamlit UI access
+        - IpProtocol: tcp
+          FromPort: 8000
+          ToPort: 8000
+          CidrIp: 0.0.0.0/0
+          Description: FastAPI document provenance serving
+
+  ChimeraInstance:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Sub '{{resolve:ssm:/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id}}'
+      InstanceType: !Ref InstanceType
+      KeyName: !Ref KeyName
+      SubnetId: !Ref SubnetId
+      SecurityGroupIds:
+        - !Ref ChimeraSecurityGroup
+      BlockDeviceMappings:
+        - DeviceName: /dev/sda1
+          Ebs:
+            VolumeSize: !Ref VolumeSize
+            VolumeType: !Ref VolumeType
+            DeleteOnTermination: true
+            Encrypted: true
+      Tags:
+        - Key: Name
+          Value: alchemists-chimera-kiroween
+        - Key: Project
+          Value: Alchemists Chimera
+        - Key: Kiroween
+          Value: '2026'
+      UserData:
+        Fn::Base64: |
+          #!/bin/bash
+          set -Eeuo pipefail
+          
+          # Update system and install Docker, Git
+          apt-get update
+          apt-get install -y \
+            apt-transport-https \
+            ca-certificates \
+            curl \
+            gnupg \
+            lsb-release \
+            software-properties-common
+          
+          # Install Docker
+          curl -fsSL https://download.docker.com/linux/ubuntu/gpg | gpg --dearmor -o /usr/share/keyrings/docker-archive-keyring.gpg
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/docker-archive-keyring.gpg] https://download.docker.com/linux/ubuntu $(lsb_release -cs) stable" | tee /etc/apt/sources.list.d/docker.list > /dev/null
+          apt-get update
+          apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+          
+          # Install Git
+          apt-get install -y git
+          
+          # Clone the repository
+          mkdir -p /opt
+          cd /opt
+          git clone ${RepoUrl} alchemists-chimera
+          cd alchemists-chimera
+          
+          # Get public IP for PUBLIC_API_BASE_URL environment variable
+          PUBLIC_IP=$(curl -s http://169.254.169.254/latest/meta-data/public-ipv4)
+          
+          # Build Docker image
+          docker build -t alchemists-chimera .
+          
+          # Run container with appropriate ports and environment variables
+          docker run -d \
+            --name alchemists-chimera \
+            --restart unless-stopped \
+            -p 7860:7860 \
+            -p 8000:8000 \
+            -e FASTAPI_HOST=0.0.0.0 \
+            -e PUBLIC_API_BASE_URL=http://${PUBLIC_IP}:8000 \
+            -v /opt/alchemists-chimera/data:/app/data \
+            -v /opt/alchemists-chimera/models:/app/models \
+            alchemists-chimera
+          
+          # Create systemd service for automatic restart on instance reboot
+          cat > /etc/systemd/system/alchemists-chimera.service << 'EOF'
+          [Unit]
+          Description=Alchemists Chimera Docker Container
+          Requires=docker.service
+          After=docker.service
+          
+          [Service]
+          Type:simple
+          ExecStart=/usr/bin/docker start -a alchemists-chimera
+          ExecStop=/usr/bin/docker stop -t 2 alchemists-chimera
+          Restart=always
+          RestartSec=10
+          
+          [Install]
+          WantedBy=multi-user.target
+          EOF
+          
+          systemctl daemon-reload
+          systemctl enable alchemists-chimera.service
+          
+          # Log deployment
+          echo "Alchemists Chimera deployed successfully" > /var/log/chimera-deploy.log
+          echo "Public IP: ${PUBLIC_IP}" >> /var/log/chimera-deploy.log
+          echo "Streamlit UI: http://${PUBLIC_IP}:7860" >> /var/log/chimera-deploy.log
+          echo "FastAPI Docs: http://${PUBLIC_IP}:8000/docs" >> /var/log/chimera-deploy.log
+
+  ChimeraElasticIP:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+      Tags:
+        - Key: Name
+          Value: alchemists-chimera-eip
+        - Key: Project
+          Value: Alchemists Chimera
+
+  ChimeraEIPAssociation:
+    Type: AWS::EC2::EIPAssociation
+    Properties:
+      InstanceId: !Ref ChimeraInstance
+      AllocationId: !GetAtt ChimeraElasticIP.AllocationId
+
+Outputs:
+  StreamlitAppUrl:
+    Description: URL to access the Streamlit chat interface
+    Value: !Sub 'http://${ChimeraElasticIP}:7860'
+
+  FastApiDocsUrl:
+    Description: URL to access the FastAPI Swagger documentation
+    Value: !Sub 'http://${ChimeraElasticIP}:8000/docs'
+
+  SshCommand:
+    Description: SSH command to connect to the instance
+    Value: !Sub 'ssh -i ${KeyName}.pem ubuntu@${ChimeraElasticIP}'
+
+  InstanceId:
+    Description: EC2 instance ID
+    Value: !Ref ChimeraInstance
+
+  SecurityGroupId:
+    Description: Security group ID
+    Value: !Ref ChimeraSecurityGroup
+
+  ElasticIP:
+    Description: Elastic IP address
+    Value: !Ref ChimeraElasticIP

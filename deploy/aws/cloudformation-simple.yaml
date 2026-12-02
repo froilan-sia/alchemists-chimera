@@ -1,0 +1,32 @@
+---
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'Simple AWS CloudFormation template for Alchemist''s Chimera - No parameter validation'
+
+Parameters:
+  KeyName:
+    Type: AWS::EC2::KeyPair::KeyName
+    Description: Name of an existing EC2 KeyPair to enable SSH access to the instance
+
+  InstanceType:
+    Type: String
+    Description: EC2 instance type
+    Default: t3.large
+    AllowedValues:
+      - t3.large
+      - t3.xlarge
+      - c7i-flex.large
+
+  VpcId:
+    Type: String
+    Description: VPC ID where the instance will be launched
+    Default: ""
+
+  SubnetId:
+    Type: String
+    Description: Subnet ID where the instance will be launched
+    Default: ""
+
+  RepoUrl:
+    Type: String
+    Description: Git repository URL for the Alchemist's Chimera project
+    Default: https://github.com/froilan-sia/alchemists-chimera.git

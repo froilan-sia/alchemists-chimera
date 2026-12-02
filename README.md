@@ -242,6 +242,93 @@ mkdocs build --strict
 
 The example runner in [`examples/pipeline_usage.py`](examples/pipeline_usage.py) initializes local NLP, Ollama, vector, and staging components. Compile it before running it in automation, and run it only when those services and dependencies are intentionally available. It is not a network-free smoke test.
 
+## AWS Deployment Options
+
+
+**Quick Start**: For the easiest deployment experience, use the interactive script:
+```bash
+cd deploy/aws
+./deploy.sh
+```
+This script guides you through the process and handles VPC/subnet discovery automatically.
+
+Or see [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md) for step-by-step instructions.
+
+**Note**: If you encounter Node.js version warnings when using the CDK option, you need to upgrade to Node.js 22+ or use the CloudFormation option instead. See the CDK section for upgrade instructions.
+    
+
+
+Choose between two deployment methods:
+
+### Option 1: CloudFormation YAML (Recommended - No Node.js Upgrade Needed)
+
+
+For production-like deployments on AWS EC2 Free-Tier or trial instances, use the provided CloudFormation template to provision a complete environment:
+
+#
+
+### Option 2: TypeScript CDK (Advanced - Requires Node.js ≥22)
+
+
+For a more maintainable and type-safe deployment, use the TypeScript AWS CDK (Cloud Development Kit) option.
+
+### Advantages of CDK:
+- **Type Safety**: TypeScript prevents YAML parsing errors and provides autocomplete
+- **Programmatic**: Use loops, conditions, and abstractions
+- **Automatic VPC/Subnet Discovery**: No need to manually find VPC/subnet IDs
+- **Better Testing**: Write unit tests for infrastructure code
+- **IDE Support**: Full TypeScript/JavaScript tooling support
+
+
+**Node.js Version Requirement**: The CDK option requires Node.js v22 or later as Node.js v20 reached end-of-life in April 2026. If you see version warnings, upgrade Node.js first.
+
+### CDK Deployment:
+
+1. **Navigate to CDK directory**:
+   ```bash
+   cd deploy/cdk
+   ```
+
+2. **Install dependencies**:
+   ```bash
+   npm install
+   ```
+
+3. **Bootstrap CDK (first time only)**:
+   ```bash
+   cdk bootstrap
+   ```
+
+4. **Deploy with default VPC/subnet** (recommended):
+   ```bash
+   cdk deploy
+   ```
+
+5. **Or deploy with specific VPC/subnet**:
+   ```bash
+   cdk deploy --context vpcId=vpc-12345678 --context subnetId=subnet-12345678
+   ```
+
+6. **Synthesize CloudFormation template** (view generated YAML):
+   ```bash
+   cdk synth
+   ```
+
+### CDK Cleanup:
+```bash
+cdk destroy
+```
+
+### CDK Configuration:
+Edit `deploy/cdk/lib/alchemists-chimera-stack.ts` to customize:
+- Instance type
+- Volume size  
+- Security group rules
+- Environment variables
+- Key pair name (via context: `--context keyName=your-keypair`)
+
+See [deploy/cdk/README.md](deploy/cdk/README.md) for complete CDK documentation.
+
 ## Contributing
 
 Please read [`CONTRIBUTING.md`](CONTRIBUTING.md) before opening a change. Keep documentation claims tied to the current code, add or update tests for behavior changes, and do not commit secrets, private regulatory documents, generated model caches, ChromaDB state, or user-uploaded PDFs.

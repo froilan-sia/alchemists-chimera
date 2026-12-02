@@ -155,14 +155,19 @@ def split_retrieval_results(
 
 
 def _document_endpoint_base() -> str:
-    """Resolve the document API origin for local and Spaces deployments.
+    """Resolve the document API origin for local, Spaces, and cloud deployments.
 
-    Local development reaches the backend on port 8000. Hugging Face gives
-    the browser a public ``SPACE_HOST`` while FastAPI listens internally, so
-    links use that public origin and rely on the deployment's ``/documents``
-    route/proxy. ``DOCUMENT_API_BASE_URL`` remains an explicit override for
-    local reverse proxies and custom deployments.
+    Priority order:
+    1. PUBLIC_API_BASE_URL (for EC2/cloud deployments with public IP)
+    2. DOCUMENT_API_BASE_URL (legacy/explicit override)
+    3. SPACE_HOST (Hugging Face Spaces)
+    4. Default: http://127.0.0.1:8000 (local development)
     """
+    # Primary cloud deployment variable for EC2/AWS with public IP
+    public_base = os.getenv("PUBLIC_API_BASE_URL")
+    if public_base is not None:
+        return public_base.rstrip("/")
+
     configured = os.getenv("DOCUMENT_API_BASE_URL")
     if configured is not None:
         return configured.rstrip("/")
